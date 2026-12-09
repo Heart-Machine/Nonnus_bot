@@ -2,13 +2,14 @@
 Instagram account ids of usernames, kept in the same database."""
 
 from contextlib import closing
+from html import escape
 import logging
 import json
 import sqlite3
 from pathlib import Path
 from typing import Any, Optional
 
-from nonnus import config, links
+from nonnus import config, links, media
 
 
 logger = logging.getLogger(__name__)
@@ -150,11 +151,33 @@ def max_age_of(url: str) -> Optional[int]:
     return None
 
 
+# How long a post that is a lone video without sound is served from the cache.
+# Instagram now and then gives a reel that has sound without it: one reel came
+# to the server silent, and six days later the server was given it with sound.
+# Cached for good, the silent copy would go to everyone who asked. A video
+# that really has no sound costs a download an hour, and only when someone
+# asks for it again.
+#
+# Told by the warning in the caption rather than a flag of its own, so the
+# silent entries cached before this expire as well. A single story is left
+# alone: it is cached for good because it disappears from Instagram, and a
+# silent copy is better than none.
+SILENT_VIDEO_MAX_AGE_SECONDS = 60 * 60
+
+
+def served_without_sound(url: str, cached_result: dict[str, Any]) -> bool:
+    caption = cached_result.get("caption") or ""
+    return links.story_kind(url) is None and escape(media.MISSING_AUDIO_WARNING) in caption
+
+
 def get_cached_inline_result(url: str) -> Optional[dict[str, Any]]:
     """The cached post, or None - also when the cache cannot be read, since a
     post that is not in the cache is simply downloaded again."""
+    key = links.normalize_post_url(url)
     try:
-        cached_result = POST_CACHE.get(links.normalize_post_url(url), INLINE_CACHE_VERSION, max_age_of(url))
+        cached_result = POST_CACHE.get(key, INLINE_CACHE_VERSION, max_age_of(url))
+        if cached_result and served_without_sound(url, cached_result):
+            cached_result = POST_CACHE.get(key, INLINE_CACHE_VERSION, SILENT_VIDEO_MAX_AGE_SECONDS)
     except (sqlite3.Error, OSError, ValueError):
         logger.exception("Failed to read the post cache")
         return None

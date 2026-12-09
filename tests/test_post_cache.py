@@ -11,7 +11,7 @@ from contextlib import closing
 
 import pytest
 
-from nonnus import cache
+from nonnus import cache, links, media
 
 POST_URL = "https://www.instagram.com/p/ABC123/"
 ITEMS = [{"type": "photo", "file_id": "f"}]
@@ -84,6 +84,71 @@ def test_an_entry_deleted_by_hand_is_gone_at_once():
     by_hand(cache.POST_CACHE.path, "DELETE FROM posts WHERE url = ?", (POST_URL,))
 
     assert cache.get_cached_inline_result(POST_URL) is None
+
+
+# --- a video that came without sound -------------------------------------
+
+REEL_URL = "https://www.instagram.com/reel/ABC123/"
+STORY_URL = "https://www.instagram.com/stories/some.one/3000000000000000000/"
+VIDEO = [{"type": "video", "file_id": "v"}]
+
+
+def silent(caption="Рилс @someone"):
+    """What the cache gets for a lone video without sound: the caption the
+    download built, with the warning appended."""
+    return {"caption": media.add_audio_warning_if_needed(caption, None), "title": "t", "items": list(VIDEO)}
+
+
+def age(url, minutes):
+    by_hand(
+        cache.POST_CACHE.path,
+        "UPDATE posts SET saved_at = datetime('now', ?) WHERE url = ?",
+        (f"-{minutes} minutes", links.normalize_post_url(url)),
+    )
+
+
+@pytest.fixture
+def no_sound(monkeypatch):
+    monkeypatch.setattr(media, "video_file_has_audio", lambda path: False)
+
+
+def test_a_silent_reel_is_served_for_an_hour(no_sound):
+    cache.save_cached_inline_result(REEL_URL, silent())
+
+    age(REEL_URL, 59)
+    assert cache.get_cached_inline_result(REEL_URL)["items"] == VIDEO
+
+    # Past the hour it reads as a miss and is downloaded again: Instagram may
+    # give the sound this time.
+    age(REEL_URL, 61)
+    assert cache.get_cached_inline_result(REEL_URL) is None
+
+
+def test_a_reel_with_sound_is_served_for_good():
+    cache.save_cached_inline_result(REEL_URL, {"caption": "Рилс @someone", "title": "t", "items": list(VIDEO)})
+
+    age(REEL_URL, 60 * 24 * 30)
+
+    assert cache.get_cached_inline_result(REEL_URL) is not None
+
+
+def test_a_silent_single_story_is_served_for_good(no_sound):
+    # A story leaves Instagram within a day; a silent copy beats an error.
+    cache.save_cached_inline_result(STORY_URL, silent("Сторис @some.one"))
+
+    age(STORY_URL, 60 * 24 * 30)
+
+    assert cache.get_cached_inline_result(STORY_URL) is not None
+
+
+def test_a_silent_entry_cached_before_the_expiry_existed_expires_too(no_sound):
+    # Written the way older versions wrote it - the same caption, nothing
+    # else - and cached days ago, like the reel that led to this.
+    cache.POST_CACHE.put(REEL_URL, cache.INLINE_CACHE_VERSION, {"caption": silent()["caption"], "items": list(VIDEO)})
+
+    age(REEL_URL, 60 * 24 * 6)
+
+    assert cache.get_cached_inline_result(REEL_URL) is None
 
 
 # --- when the database cannot be used ----------------------------------

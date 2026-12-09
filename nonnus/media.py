@@ -42,12 +42,17 @@ def video_file_has_audio(video_path: Path) -> bool:
     return bool(result.stdout.strip())
 
 
+# Said under a lone video that came without sound. The cache reads it back
+# from the caption: such a video is served from it for an hour only
+# (cache.SILENT_VIDEO_MAX_AGE_SECONDS).
+MISSING_AUDIO_WARNING = "Звук недоступен: Instagram не отдал аудиодорожку для этого видео."
+
+
 def add_audio_warning_if_needed(caption: str, video_path: Path) -> str:
     if video_file_has_audio(video_path):
         return caption
 
-    warning = "Звук недоступен: Instagram не отдал аудиодорожку для этого видео."
-    return f"{caption}\n\n{escape(warning)}"
+    return f"{caption}\n\n{escape(MISSING_AUDIO_WARNING)}"
 
 
 def get_video_duration_seconds(video_path: Path) -> Optional[float]:
