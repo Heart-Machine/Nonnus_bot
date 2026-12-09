@@ -259,7 +259,7 @@ def stages_of_download(monkeypatch, tmp_path, info):
     monkeypatch.setattr(instagram, "download_photo", download_photo)
     monkeypatch.setattr(media, "prepare_photo_for_upload", lambda path, work_dir: path)
     monkeypatch.setattr(media, "ensure_h264_video", lambda path, work_dir: path)
-    monkeypatch.setattr(media, "add_audio_warning_if_needed", lambda caption, path: caption)
+    monkeypatch.setattr(media, "video_file_has_audio", lambda path: True)
     heard = []
 
     async def run():

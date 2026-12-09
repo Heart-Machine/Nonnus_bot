@@ -698,15 +698,19 @@ def download_post(url: str, download_dir: Path) -> Tuple[list[media.MediaItem], 
         positions = ", ".join(str(index + 1) for index in missing)
         raise IncompletePostError(f"Could not fetch file(s) {positions} of {len(entries)} in {url}")
 
+    # Only looked for in a lone video: in a carousel a silent clip next to
+    # photos is normal, not a symptom of a stripped audio track.
+    if len(items) == 1 and items[0].is_video and not media.video_file_has_audio(items[0].path):
+        items[0].silent = True
+
+    label = post_label(items) if story is None else story_label(story, info)
+    if items[0].silent:
+        label = media.silent_label(label)
     if story is None:
-        caption = build_post_caption(info, url, post_label(items))
+        caption = build_post_caption(info, url, label)
     else:
         # A playlist of stories names its author only on the items.
         author = {"channel": info.get("channel") or entries[0].get("channel")}
-        caption = build_post_caption({**info, **author}, url, story_label(story, info))
-    if len(items) == 1 and items[0].is_video:
-        # Only meaningful for a lone video: in a carousel a silent clip next
-        # to photos is normal, not a symptom of a stripped audio track.
-        caption = media.add_audio_warning_if_needed(caption, items[0].path)
+        caption = build_post_caption({**info, **author}, url, label)
 
     return items, caption
