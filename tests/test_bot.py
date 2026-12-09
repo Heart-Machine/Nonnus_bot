@@ -392,7 +392,7 @@ def test_download_post_keeps_mixed_carousel_order(monkeypatch, stub_downloads):
     assert caption == 'Пост <a href="https://www.instagram.com/p/ABC123/">@someone</a>'
 
 
-def test_download_post_warns_about_missing_audio_only_for_a_lone_video(monkeypatch, stub_downloads):
+def test_download_post_marks_a_lone_video_without_sound(monkeypatch, stub_downloads):
     work_dir = stub_downloads
     video_path = work_dir / "clip.mp4"
     video_path.write_bytes(b"video")
@@ -404,18 +404,32 @@ def test_download_post_warns_about_missing_audio_only_for_a_lone_video(monkeypat
         lambda url, download_dir, use_cookies=True: {**video_entry("b"), "channel": "someone"},
     )
     monkeypatch.setattr(instagram, "download_post_videos", lambda *args, **kwargs: {0: video_path})
-    monkeypatch.setattr(
-        media,
-        "add_audio_warning_if_needed",
-        lambda caption, path: calls.append(path) or f"{caption}\n\nno audio",
-    )
+    monkeypatch.setattr(media, "video_file_has_audio", lambda path: calls.append(path) or False)
 
     items, caption = instagram.download_post("https://www.instagram.com/p/ABC123/", work_dir)
 
-    assert [item.kind for item in items] == ["video"]
-    assert caption.startswith("Рилс ")
+    assert [(item.kind, item.silent) for item in items] == [("video", True)]
     assert calls == [video_path]
-    assert caption.endswith("no audio")
+    assert caption.startswith("Рилс. Без звука <a ")
+
+
+def test_download_post_leaves_a_lone_video_with_sound_unmarked(monkeypatch, stub_downloads):
+    work_dir = stub_downloads
+    video_path = work_dir / "clip.mp4"
+    video_path.write_bytes(b"video")
+
+    monkeypatch.setattr(
+        instagram,
+        "probe_post",
+        lambda url, download_dir, use_cookies=True: {**video_entry("b"), "channel": "someone"},
+    )
+    monkeypatch.setattr(instagram, "download_post_videos", lambda *args, **kwargs: {0: video_path})
+    monkeypatch.setattr(media, "video_file_has_audio", lambda path: True)
+
+    items, caption = instagram.download_post("https://www.instagram.com/p/ABC123/", work_dir)
+
+    assert not items[0].silent
+    assert caption.startswith("Рилс <a ")
 
 
 def test_download_post_skips_the_audio_warning_for_a_carousel(monkeypatch, stub_downloads):
@@ -431,8 +445,8 @@ def test_download_post_skips_the_audio_warning_for_a_carousel(monkeypatch, stub_
     monkeypatch.setattr(instagram, "download_post_videos", lambda *args, **kwargs: {0: video_path})
     monkeypatch.setattr(
         media,
-        "add_audio_warning_if_needed",
-        lambda caption, path: pytest.fail("a carousel must not get the audio warning"),
+        "video_file_has_audio",
+        lambda path: pytest.fail("a carousel's videos are not checked for sound"),
     )
 
     items, _ = instagram.download_post("https://www.instagram.com/p/ABC123/", work_dir)

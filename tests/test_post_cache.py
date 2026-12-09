@@ -5,13 +5,14 @@ be used.
 Every test gets its own database in a temporary directory, through the
 autouse fixture in conftest.py.
 """
+import asyncio
 import json
 import sqlite3
 from contextlib import closing
 
 import pytest
 
-from nonnus import cache, links, media
+from nonnus import cache, delivery, links, media, preparation
 
 POST_URL = "https://www.instagram.com/p/ABC123/"
 ITEMS = [{"type": "photo", "file_id": "f"}]
@@ -20,6 +21,11 @@ ITEMS = [{"type": "photo", "file_id": "f"}]
 def rows(path):
     with closing(sqlite3.connect(path)) as connection:
         return dict(connection.execute("SELECT url, version FROM posts").fetchall())
+
+
+def rows_with_results(path):
+    with closing(sqlite3.connect(path)) as connection:
+        return dict(connection.execute("SELECT url, result FROM posts").fetchall())
 
 
 def by_hand(path, statement, parameters=()):
@@ -91,12 +97,7 @@ def test_an_entry_deleted_by_hand_is_gone_at_once():
 REEL_URL = "https://www.instagram.com/reel/ABC123/"
 STORY_URL = "https://www.instagram.com/stories/some.one/3000000000000000000/"
 VIDEO = [{"type": "video", "file_id": "v"}]
-
-
-def silent(caption="Рилс @someone"):
-    """What the cache gets for a lone video without sound: the caption the
-    download built, with the warning appended."""
-    return {"caption": media.add_audio_warning_if_needed(caption, None), "title": "t", "items": list(VIDEO)}
+SILENT = {"caption": "Рилс. Без звука @someone", "title": "t", "items": VIDEO, "silent": True}
 
 
 def age(url, minutes):
@@ -107,13 +108,8 @@ def age(url, minutes):
     )
 
 
-@pytest.fixture
-def no_sound(monkeypatch):
-    monkeypatch.setattr(media, "video_file_has_audio", lambda path: False)
-
-
-def test_a_silent_reel_is_served_for_an_hour(no_sound):
-    cache.save_cached_inline_result(REEL_URL, silent())
+def test_a_silent_reel_is_served_for_an_hour():
+    cache.save_cached_inline_result(REEL_URL, dict(SILENT))
 
     age(REEL_URL, 59)
     assert cache.get_cached_inline_result(REEL_URL)["items"] == VIDEO
@@ -125,30 +121,62 @@ def test_a_silent_reel_is_served_for_an_hour(no_sound):
 
 
 def test_a_reel_with_sound_is_served_for_good():
-    cache.save_cached_inline_result(REEL_URL, {"caption": "Рилс @someone", "title": "t", "items": list(VIDEO)})
+    cache.save_cached_inline_result(REEL_URL, {"caption": "Рилс @someone", "title": "t", "items": VIDEO})
 
     age(REEL_URL, 60 * 24 * 30)
 
     assert cache.get_cached_inline_result(REEL_URL) is not None
 
 
-def test_a_silent_single_story_is_served_for_good(no_sound):
+def test_the_caption_does_not_decide_it():
+    # A caption that says "Без звука" without the field is a reel with sound
+    # as far as the cache is concerned: the field is what counts, so the
+    # caption can be reworded without touching what is cached.
+    cache.save_cached_inline_result(REEL_URL, {**SILENT, "silent": False})
+
+    age(REEL_URL, 60 * 24 * 30)
+
+    assert cache.get_cached_inline_result(REEL_URL) is not None
+
+
+def test_a_silent_single_story_is_served_for_good():
     # A story leaves Instagram within a day; a silent copy beats an error.
-    cache.save_cached_inline_result(STORY_URL, silent("Сторис @some.one"))
+    cache.save_cached_inline_result(STORY_URL, {**SILENT, "caption": "Сторис. Без звука @some.one"})
 
     age(STORY_URL, 60 * 24 * 30)
 
     assert cache.get_cached_inline_result(STORY_URL) is not None
 
 
-def test_a_silent_entry_cached_before_the_expiry_existed_expires_too(no_sound):
-    # Written the way older versions wrote it - the same caption, nothing
-    # else - and cached days ago, like the reel that led to this.
-    cache.POST_CACHE.put(REEL_URL, cache.INLINE_CACHE_VERSION, {"caption": silent()["caption"], "items": list(VIDEO)})
+def test_a_silent_entry_cached_before_the_field_existed_expires_too():
+    # Written the way older versions wrote it - the warning under the
+    # caption, no field - and cached days ago, like the reel that led to this.
+    caption = f"Рилс @someone\n\n{cache.OLD_SILENT_VIDEO_WARNING}"
+    cache.POST_CACHE.put(REEL_URL, cache.INLINE_CACHE_VERSION, {"caption": caption, "items": VIDEO})
 
     age(REEL_URL, 60 * 24 * 6)
 
     assert cache.get_cached_inline_result(REEL_URL) is None
+
+
+@pytest.mark.parametrize("silent", [True, False])
+def test_a_prepared_post_is_cached_with_the_field_only_when_silent(monkeypatch, tmp_path, silent):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+
+    async def download_post_in_thread(url, temp_dir):
+        return [media.MediaItem(video, "video", silent=silent)], "Рилс @someone"
+
+    async def upload_items_to_storage(context, items, caption):
+        return VIDEO
+
+    monkeypatch.setattr(preparation, "download_post_in_thread", download_post_in_thread)
+    monkeypatch.setattr(delivery, "upload_items_to_storage", upload_items_to_storage)
+
+    asyncio.run(preparation.prepare_inline_post(REEL_URL, context=None))
+
+    stored = json.loads(rows_with_results(cache.POST_CACHE.path)[REEL_URL])
+    assert stored.get("silent", False) is silent
 
 
 # --- when the database cannot be used ----------------------------------

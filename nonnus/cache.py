@@ -9,7 +9,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Optional
 
-from nonnus import config, links, media
+from nonnus import config, links
 
 
 logger = logging.getLogger(__name__)
@@ -158,16 +158,22 @@ def max_age_of(url: str) -> Optional[int]:
 # that really has no sound costs a download an hour, and only when someone
 # asks for it again.
 #
-# Told by the warning in the caption rather than a flag of its own, so the
-# silent entries cached before this expire as well. A single story is left
-# alone: it is cached for good because it disappears from Instagram, and a
-# silent copy is better than none.
+# Told by the entry's own "silent" field, not by the caption, so the caption
+# can say it however it likes. A single story is left alone: it is cached for
+# good because it disappears from Instagram, and a silent copy is better than
+# none.
 SILENT_VIDEO_MAX_AGE_SECONDS = 60 * 60
 
 
+# What a silent video's caption ended with before the entries had the "silent"
+# field. The entries cached then have only this to be told by.
+OLD_SILENT_VIDEO_WARNING = "Звук недоступен: Instagram не отдал аудиодорожку для этого видео."
+
+
 def served_without_sound(url: str, cached_result: dict[str, Any]) -> bool:
-    caption = cached_result.get("caption") or ""
-    return links.story_kind(url) is None and escape(media.MISSING_AUDIO_WARNING) in caption
+    if links.story_kind(url) is not None:
+        return False
+    return bool(cached_result.get("silent")) or escape(OLD_SILENT_VIDEO_WARNING) in (cached_result.get("caption") or "")
 
 
 def get_cached_inline_result(url: str) -> Optional[dict[str, Any]]:

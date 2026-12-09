@@ -123,6 +123,8 @@ async def _prepare(url: str, context: ContextTypes.DEFAULT_TYPE, temp_dir: Path)
         "title": delivery.title_from_caption(caption),
         "items": await delivery.upload_items_to_storage(context, items, caption),
     }
+    if any(item.silent for item in items):
+        cached_result["silent"] = True
     cache.save_cached_inline_result(url, cached_result)
     return cached_result
 

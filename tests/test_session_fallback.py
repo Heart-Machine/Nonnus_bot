@@ -163,7 +163,7 @@ def test_the_video_pass_goes_the_way_the_probe_came_through(monkeypatch, session
 
     monkeypatch.setattr(instagram, "download_post_videos", download_post_videos)
     monkeypatch.setattr(media, "ensure_h264_video", lambda path, work_dir: path)
-    monkeypatch.setattr(media, "add_audio_warning_if_needed", lambda caption, path: caption)
+    monkeypatch.setattr(media, "video_file_has_audio", lambda path: True)
 
     instagram.download_post(POST, tmp_path)
 

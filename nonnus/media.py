@@ -4,7 +4,7 @@ into a shape and size Telegram accepts - with ffmpeg where it takes that."""
 import logging
 from html import escape
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
@@ -42,17 +42,13 @@ def video_file_has_audio(video_path: Path) -> bool:
     return bool(result.stdout.strip())
 
 
-# Said under a lone video that came without sound. The cache reads it back
-# from the caption: such a video is served from it for an hour only
-# (cache.SILENT_VIDEO_MAX_AGE_SECONDS).
-MISSING_AUDIO_WARNING = "Звук недоступен: Instagram не отдал аудиодорожку для этого видео."
+# Added to what a lone video that came without sound is called in its caption:
+# "Рилс. Без звука @автор".
+SILENT_VIDEO_NOTE = "Без звука"
 
 
-def add_audio_warning_if_needed(caption: str, video_path: Path) -> str:
-    if video_file_has_audio(video_path):
-        return caption
-
-    return f"{caption}\n\n{escape(MISSING_AUDIO_WARNING)}"
+def silent_label(label: str) -> str:
+    return f"{label}. {SILENT_VIDEO_NOTE}"
 
 
 def get_video_duration_seconds(video_path: Path) -> Optional[float]:
@@ -353,6 +349,10 @@ class MediaItem:
 
     path: Path
     kind: str  # "photo" or "video"
+    # A lone video that came without sound: the cache keeps such a post for
+    # an hour only (cache.SILENT_VIDEO_MAX_AGE_SECONDS). Not looked for in a
+    # carousel, where a silent clip next to photos is normal.
+    silent: bool = False
 
     @property
     def is_video(self) -> bool:
@@ -400,7 +400,7 @@ def prepare_items_for_upload(items: list[MediaItem], work_dir: Path) -> Tuple[li
 
         video_path, compressed = prepare_video_for_upload(item.path, work_dir)
         compressed_any = compressed_any or compressed
-        prepared_items.append(MediaItem(video_path, item.kind))
+        prepared_items.append(replace(item, path=video_path))
 
     return prepared_items, compressed_any
 
