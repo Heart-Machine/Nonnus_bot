@@ -2,7 +2,6 @@
 Instagram account ids of usernames, kept in the same database."""
 
 from contextlib import closing
-from html import escape
 import logging
 import json
 import sqlite3
@@ -165,15 +164,8 @@ def max_age_of(url: str) -> Optional[int]:
 SILENT_VIDEO_MAX_AGE_SECONDS = 60 * 60
 
 
-# What a silent video's caption ended with before the entries had the "silent"
-# field. The entries cached then have only this to be told by.
-OLD_SILENT_VIDEO_WARNING = "Звук недоступен: Instagram не отдал аудиодорожку для этого видео."
-
-
 def served_without_sound(url: str, cached_result: dict[str, Any]) -> bool:
-    if links.story_kind(url) is not None:
-        return False
-    return bool(cached_result.get("silent")) or escape(OLD_SILENT_VIDEO_WARNING) in (cached_result.get("caption") or "")
+    return links.story_kind(url) is None and bool(cached_result.get("silent"))
 
 
 def get_cached_inline_result(url: str) -> Optional[dict[str, Any]]:

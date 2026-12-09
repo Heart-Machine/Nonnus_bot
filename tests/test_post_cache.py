@@ -148,17 +148,6 @@ def test_a_silent_single_story_is_served_for_good():
     assert cache.get_cached_inline_result(STORY_URL) is not None
 
 
-def test_a_silent_entry_cached_before_the_field_existed_expires_too():
-    # Written the way older versions wrote it - the warning under the
-    # caption, no field - and cached days ago, like the reel that led to this.
-    caption = f"Рилс @someone\n\n{cache.OLD_SILENT_VIDEO_WARNING}"
-    cache.POST_CACHE.put(REEL_URL, cache.INLINE_CACHE_VERSION, {"caption": caption, "items": VIDEO})
-
-    age(REEL_URL, 60 * 24 * 6)
-
-    assert cache.get_cached_inline_result(REEL_URL) is None
-
-
 @pytest.mark.parametrize("silent", [True, False])
 def test_a_prepared_post_is_cached_with_the_field_only_when_silent(monkeypatch, tmp_path, silent):
     video = tmp_path / "clip.mp4"
