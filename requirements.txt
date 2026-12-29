@@ -20,7 +20,7 @@ idna==3.20
     # via
     #   anyio
     #   httpx
-python-dotenv==1.2.4
+python-dotenv==1.2.5
     # via -r requirements.in
 python-telegram-bot==22.8
     # via -r requirements.in
